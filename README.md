@@ -26,7 +26,9 @@ cp .env.example .env                                  # then paste your key (opt
 
 **API key.** Get a free Gemini key at <https://aistudio.google.com/apikey> and set
 `GEMINI_API_KEY` in `.env`. Set `GEMINI_MODEL` to any Gemini text model your key can use
-(default `gemini-3.5-flash-lite`).
+(default `gemini-3.5-flash-lite`). Free-tier keys allow only a few requests per minute, so calls
+are paced at `LLM_RPM=10` by default and a `429` waits as long as Gemini asks before retrying.
+With a paid key, set `LLM_RPM=0`.
 
 **No key? Everything still runs.** Without a key the project runs in **offline mode**: every
 LLM step uses its deterministic fallback (keyword classifier, verbatim-KB replies,
@@ -34,7 +36,7 @@ extractive summaries, rule-based planner). This is also how the tests and CI run
 shows the system degrading gracefully instead of crashing.
 
 ```bash
-make test            # 93 tests, offline, ~3 s        (or: python -m pytest)
+make test            # 97 tests, offline, ~3 s        (or: python -m pytest)
 make eval            # Part 1 evaluation on labelled emails
 make demo-support    # Part 1: process 14 sample emails
 make demo-scraper    # Part 2: summarise a long local page (no network needed)
@@ -119,11 +121,11 @@ start_turn → remember → retrieve → plan ─(calculator)→ call_tool ─�
 
 | Concern | Implementation |
 |---|---|
-| Provider errors | Timeouts, retries with jittered exponential backoff (429/5xx/timeouts only), malformed-JSON retry, circuit breaker, optional rate limiter (`common/llm.py`) |
+| Provider errors | Timeouts, retries with jittered exponential backoff (5xx/timeouts), 429s wait for Gemini's `retryDelay` and pause all workers, daily-quota errors fail fast, malformed-JSON retry, circuit breaker (not tripped by rate limits), shared rate limiter (`common/llm.py`) |
 | Graceful degradation | Every LLM step has a deterministic fallback, and the fallbacks used are recorded per result |
 | Load | Concurrent batch processing with per-item isolation; bounded thread pools; chunk caps per page |
 | Observability | Trace id on every log line; `LOG_FORMAT=json` for log shippers; counters + latency per step (`metrics.snapshot()`); JSONL audit log |
-| Testing | 93 offline tests with a scripted `FakeLLM`: escalation rules, refund guard, graph routing, reflection loop, retries, circuit breaker, calculator safety, memory, tool choice, extractor, chunking, guardrail limits, real HTTP retries against a local server |
+| Testing | 97 offline tests with a scripted `FakeLLM`: escalation rules, refund guard, graph routing, reflection loop, retries, circuit breaker, calculator safety, memory, tool choice, extractor, chunking, guardrail limits, real HTTP retries against a local server |
 | CI | GitHub Actions: lint (ruff), tests on Python 3.10 and 3.12, and a **safety gate** that fails the build if any critical email is not escalated |
 
 ## Trade-offs

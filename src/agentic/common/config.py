@@ -20,6 +20,7 @@ class Settings:
     llm_mode: str  # "gemini" or "offline" (resolved from "auto")
     llm_timeout_s: float
     llm_max_retries: int
+    llm_rpm: int  # requests per minute; 0 = no pacing
     log_level: str
     log_format: str  # "pretty" or "json"
 
@@ -40,7 +41,8 @@ def get_settings() -> Settings:
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         llm_mode=mode,
         llm_timeout_s=float(os.getenv("LLM_TIMEOUT_S", "30")),
-        llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "3")),
+        llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "4")),
+        llm_rpm=int(os.getenv("LLM_RPM", "10")),
         log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
         log_format=os.getenv("LOG_FORMAT", "pretty").lower(),
     )

@@ -14,6 +14,7 @@ Design notes
 from __future__ import annotations
 
 import json
+import logging
 import random
 import re
 import threading
@@ -90,10 +91,22 @@ class RateLimiter:
 
     def __init__(self, rpm: int) -> None:
         self.rpm = rpm
+        self._paused_until = 0.0
         self._calls: deque[float] = deque()
         self._lock = threading.Lock()
 
+    def pause(self, seconds: float) -> None:
+        """After a 429, hold back ALL threads, not just the one that was refused."""
+        with self._lock:
+            self._paused_until = max(self._paused_until, time.monotonic() + seconds)
+
     def acquire(self) -> None:
+        while True:
+            with self._lock:
+                wait = self._paused_until - time.monotonic()
+            if wait <= 0:
+                break
+            time.sleep(min(wait, 5))
         if self.rpm <= 0:
             return
         while True:
@@ -134,7 +147,7 @@ class GeminiClient:
 
     name = "gemini"
 
-    def __init__(self, settings: Settings | None = None, rpm: int = 0) -> None:
+    def __init__(self, settings: Settings | None = None, rpm: int | None = None) -> None:
         from google import genai  # imported lazily so offline mode needs no SDK init
         from google.genai import types
 
@@ -146,7 +159,9 @@ class GeminiClient:
             http_options=types.HttpOptions(timeout=int(self.settings.llm_timeout_s * 1000)),
         )
         self.breaker = CircuitBreaker()
-        self.limiter = RateLimiter(rpm)
+        # Free-tier keys allow only a few requests per minute: pace calls up front
+        # instead of hitting 429s (LLM_RPM=0 disables pacing for paid keys).
+        self.limiter = RateLimiter(self.settings.llm_rpm if rpm is None else rpm)
 
     # -- public API -------------------------------------------------------
     def generate(self, prompt: str, *, system: str | None = None,
@@ -203,24 +218,61 @@ class GeminiClient:
                 return text
             except Exception as exc:  # SDK raises many types; classify below
                 metrics.incr("llm.errors")
-                retryable = _is_retryable(exc)
-                log_event(log, "llm.error", purpose=purpose, attempt=attempt,
-                          error=type(exc).__name__, retryable=retryable, detail=str(exc)[:200])
-                if not retryable or attempt == retries:
-                    self.breaker.record(False)
+                rate_limited = _status(exc) == 429
+                if rate_limited:
+                    metrics.incr("llm.rate_limited")
+                retryable = _is_retryable(exc) and not _is_daily_quota(exc)
+                final = not retryable or attempt == retries
+                # Retries are expected noise (INFO); a final failure is shown (WARNING).
+                log_event(log, "llm.error", logging.WARNING if final else logging.INFO,
+                          purpose=purpose, attempt=attempt, error=type(exc).__name__,
+                          status=_status(exc), retryable=retryable, detail=str(exc)[:300])
+                if final:
+                    # A rate limit means "slow down", not "provider is broken": it must not
+                    # open the circuit breaker and switch every later email to fallbacks.
+                    if not rate_limited:
+                        self.breaker.record(False)
                     if isinstance(exc, LLMError):
                         raise
-                    raise LLMError(f"{type(exc).__name__}: {exc}") from exc
+                    raise LLMError(f"{type(exc).__name__}: {str(exc)[:300]}") from exc
                 metrics.incr("llm.retries")
-                # Exponential backoff with full jitter: 0.5s, 1s, 2s ... capped at 8s.
-                time.sleep(random.uniform(0, min(8.0, 0.5 * 2**attempt)))
+                if rate_limited:
+                    # Wait as long as the API asks (retryDelay), else back off hard.
+                    delay = _retry_after(exc) or min(60.0, 4.0 * 2**attempt)
+                    self.limiter.pause(delay)
+                    time.sleep(delay + random.uniform(0, 1))
+                else:
+                    # Exponential backoff with full jitter: 0.5s, 1s, 2s ... capped at 8s.
+                    time.sleep(random.uniform(0, min(8.0, 0.5 * 2**attempt)))
         raise LLMError("unreachable")
+
+
+def _status(exc: Exception) -> int | None:
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if isinstance(code, int):
+        return code
+    m = re.match(r"\s*(\d{3})\b", str(exc))  # google-genai: "429 RESOURCE_EXHAUSTED. {...}"
+    return int(m.group(1)) if m else None
+
+
+_RETRY_DELAY = re.compile(r"retry(?:_?delay| in)['\"]?\s*[:=]?\s*['\"]?(\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
+
+
+def _retry_after(exc: Exception) -> float | None:
+    """Gemini's 429 body says how long to wait, e.g. 'retryDelay': '27s'."""
+    m = _RETRY_DELAY.search(str(exc))
+    return min(90.0, float(m.group(1))) if m else None
+
+
+def _is_daily_quota(exc: Exception) -> bool:
+    """A per-day quota will not reset by retrying in a few seconds."""
+    return _status(exc) == 429 and bool(re.search(r"per ?day|PerDay", str(exc)))
 
 
 def _is_retryable(exc: Exception) -> bool:
     if isinstance(exc, LLMBadOutput):
         return True
-    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    code = _status(exc)
     if isinstance(code, int):
         return code in (408, 429) or code >= 500
     name = type(exc).__name__.lower()

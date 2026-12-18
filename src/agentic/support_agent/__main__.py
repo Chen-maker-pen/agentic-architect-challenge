@@ -41,7 +41,11 @@ def main() -> None:
         ap.error("choose --all, --id or --file")
 
     agent = SupportAgent()
-    print(f"Processing {len(emails)} email(s) with LLM: {agent.llm.name}\n")
+    print(f"Processing {len(emails)} email(s) with LLM: {agent.llm.name}")
+    if agent.llm.name == "gemini" and s.llm_rpm:
+        print(f"(paced at {s.llm_rpm} requests/min for the free tier; set LLM_RPM=0 in .env "
+              "for a paid key)")
+    print()
     results = agent.process_batch(emails, max_workers=args.workers)
 
     for e, r in zip(emails, results, strict=True):
@@ -61,6 +65,10 @@ def main() -> None:
     out.write_text("\n".join(r.model_dump_json() for r in results) + "\n", encoding="utf-8")
     print(f"\nAudit log: {out}")
     print("Metrics:", json.dumps(metrics.snapshot()))
+    errors = metrics.snapshot()["counters"].get("llm.errors", 0)
+    if errors:
+        print(f"\nNote: {errors} LLM error(s); emails marked 'fallback' used the offline path. "
+              "Re-run with --verbose to see every LLM call and error.")
 
 
 if __name__ == "__main__":
