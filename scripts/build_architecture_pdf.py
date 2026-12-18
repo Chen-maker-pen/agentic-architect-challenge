@@ -107,7 +107,7 @@ def main() -> None:
         "interface (Gemini today; any model tomorrow) and adds timeouts, jittered retries, a "
         "circuit breaker, a rate limiter and schema-validated JSON output. Every LLM step has a "
         "<b>deterministic fallback</b>, so the system degrades instead of failing, and runs fully "
-        "offline (that is how the 89 tests and CI run). <b>observability.py</b> gives every "
+        "offline (that is how the 93 tests and CI run). <b>observability.py</b> gives every "
         "email/chat turn/scrape a trace id on each structured (JSON) log line, plus counters and "
         "latency per step. <b>retrieval.py</b> chunks Markdown/PDF by heading and ranks with BM25.",
         BODY))
@@ -187,7 +187,7 @@ def main() -> None:
 
     s.append(Paragraph("Testing and operations", H2))
     s.append(Paragraph(
-        "89 offline pytest tests with a scripted FakeLLM cover escalation rules (incl. injection "
+        "93 offline pytest tests with a scripted FakeLLM cover escalation rules (incl. injection "
         "and the 7-day boundary), the refund guard, graph routing and the reflection loop, retries "
         "and the circuit breaker, calculator safety, memory isolation per thread, tool choice, "
         "extraction, chunk budgets, guardrail limits and real HTTP retries. GitHub Actions runs "

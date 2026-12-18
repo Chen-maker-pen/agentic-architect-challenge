@@ -20,8 +20,17 @@ _DROP_TAGS = ["script", "style", "noscript", "svg", "iframe", "form", "button", 
               "footer", "header", "aside", "template", "select", "input", "canvas"]
 _NOISE = re.compile(
     r"cookie|consent|banner|advert|\bads?\b|ad-|promo|newsletter|subscribe|sidebar|"
-    r"comment|share|social|related|popup|modal|breadcrumb|footer|menu|signup",
+    r"comment|share|social|related|popup|modal|breadcrumb|footer|menu|signup|"
+    # Wikipedia / MediaWiki furniture: citation markers, reference lists, nav boxes
+    r"\breference\b|reflist|references|navbox|mw-editsection|hatnote|metadata|catlinks|"
+    r"\btoc\b|noprint|sistersitebox|authority-control|mw-jump",
     re.IGNORECASE)
+# Sections after these headings are link lists / bibliography, not content.
+_STOP_HEADINGS = re.compile(
+    r"^(see also|references|external links|further reading|notes|bibliography|sources|"
+    r"citations|footnotes|related (?:articles|posts|stories)|read more)\b", re.IGNORECASE)
+# "[12]", "[ 53 ]", "[a]", "[citation needed]", "[note 3]"
+_CITE = re.compile(r"\[\s*(?:\d+|[a-z]|citation needed|note \d+|edit)\s*\]", re.IGNORECASE)
 _BLOCKS = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "pre", "td", "figcaption"]
 
 
@@ -82,11 +91,17 @@ def extract_main_text(html: str) -> Extracted:
     for el in block.find_all(_BLOCKS):
         if el.find(_BLOCKS):  # nested block (e.g. <li><p>..</p></li>): keep the inner one
             continue
-        line = re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip()
+        line = _CITE.sub("", el.get_text(" ", strip=True))
+        line = re.sub(r"\s+([.,;:!?])", r"\1", re.sub(r"\s+", " ", line)).strip()
+        is_heading = bool(el.name and re.fullmatch(r"h[1-6]", el.name))
+        if is_heading and _STOP_HEADINGS.match(line) and lines:
+            break  # everything after "See also" / "References" is not article content
+        if el.name in ("li", "td") and _link_density(el) > 0.6:
+            continue  # lists of links (menus, "related articles")
         if len(line) < 3 or line in seen:
             continue
         seen.add(line)
-        if el.name and el.name.startswith("h"):
+        if is_heading:
             line = f"## {line}"
         lines.append(line)
     if not lines:  # pages without block tags: fall back to plain text

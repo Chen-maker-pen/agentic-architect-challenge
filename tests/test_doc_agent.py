@@ -57,7 +57,7 @@ def test_calculation_question_calls_tool_then_answers():
                   text=["About $1,836 per year."])
     reply = DocAgent(llm=llm).ask("Annual cost of Pro for 15 users with the discount?")
     assert reply.tool_calls == [{"tool": "calculator", "input": "12 * 15 * 12 * 0.85",
-                                 "output": "12 * 15 * 12 * 0.85 = 1836"}]
+                                 "output": "12 * 15 * 12 * 0.85 = 1836", "why": "t"}]
     # The answer step saw the tool result.
     answer_prompt = [p for k, p in llm.calls if k == "text"][0]
     assert "= 1836" in answer_prompt
@@ -80,3 +80,21 @@ def test_llm_name_memory_via_planner():
     agent = DocAgent(llm=llm)
     agent.ask("people call me by my nickname Chit", thread_id="x")
     assert agent.profile("x")["name"] == "Chit"
+
+
+def test_offline_planner_solves_cost_question_from_document():
+    agent = DocAgent(llm=OfflineLLM())
+    reply = agent.ask("How much would the Pro plan cost per year for 15 users if we pay annually?")
+    assert reply.tool_calls[0]["input"] == "12 * 15 * 12 * 0.85"
+    assert "$1,836" in reply.answer and "15% discount" in reply.answer
+
+
+def test_offline_planner_monthly_cost_without_discount():
+    reply = DocAgent(llm=OfflineLLM()).ask("What does Enterprise cost for 8 users?")
+    assert reply.tool_calls[0]["input"] == "20 * 8" and "$160" in reply.answer
+
+
+def test_offline_answer_is_about_the_plan_asked():
+    reply = DocAgent(llm=OfflineLLM()).ask("What does the Pro plan include?")
+    assert "Pro plan costs $12" in reply.answer and "version history" in reply.answer
+    assert "Starter" not in reply.answer and reply.tool_calls == []

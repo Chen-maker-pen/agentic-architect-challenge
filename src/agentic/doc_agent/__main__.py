@@ -29,6 +29,8 @@ def _print_reply(reply, debug: bool) -> None:
     if debug:
         for c in reply.tool_calls:
             print(f"   [tool] {c['tool']}({c['input']}) -> {c['output']}")
+            if c.get("why"):
+                print(f"          why: {c['why']}")
         print(f"   [sources] {', '.join(reply.sources) or '-'}   [trace] {reply.trace_id}")
 
 
@@ -58,7 +60,7 @@ def main() -> None:
         except (EOFError, KeyboardInterrupt):
             print()
             break
-        if q in {"/quit", "/exit"}:
+        if q.lower() in {"/quit", "/exit", "quit", "exit"}:
             break
         if q == "/reset":
             thread = uuid.uuid4().hex[:8]

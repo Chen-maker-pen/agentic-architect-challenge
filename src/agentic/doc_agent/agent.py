@@ -131,29 +131,87 @@ def extract_name(text: str) -> str | None:
     return None
 
 
-def heuristic_plan(question: str, tool_calls: list[dict[str, str]]) -> Plan:
-    """Offline planner: use the calculator only if the user typed arithmetic."""
+_PRICE = re.compile(r"\bThe (\w+) plan costs \$(\d+(?:\.\d+)?) per user per month", re.IGNORECASE)
+_DISCOUNT = re.compile(r"(\d+(?:\.\d+)?)% discount", re.IGNORECASE)
+_COUNT = re.compile(r"\b(\d+)\s+(?:users?|people|seats|members|employees)\b", re.IGNORECASE)
+_MONTHS = re.compile(r"\b(\d+)\s+months?\b", re.IGNORECASE)
+
+
+def _num(x: float) -> str:
+    return f"{x:g}"
+
+
+def word_problem_plan(question: str, doc_text: str) -> Plan | None:
+    """Offline planner for cost questions written in words ("Pro for 15 users per year,
+    paid annually?"): read the figures from the DOCUMENT and build the expression."""
+    q = question.lower()
+    if not re.search(r"\b(cost|price|pay|how much|total|spend)\b", q):
+        return None
+    prices = {name.lower(): float(p) for name, p in _PRICE.findall(doc_text)}
+    plan = next((name for name in prices if re.search(rf"\b{re.escape(name)}\b", q)), None)
+    if plan is None:
+        return None
+    factors = [_num(prices[plan])]
+    why = [f"{plan.title()} costs ${_num(prices[plan])} per user per month"]
+    if m := _COUNT.search(question):
+        factors.append(m.group(1))
+        why.append(f"{m.group(1)} users")
+    if re.search(r"\b(year|yearly|annual|annually|12 months)\b", q):
+        factors.append("12")
+        why.append("12 months")
+    elif m := _MONTHS.search(question):
+        factors.append(m.group(1))
+        why.append(f"{m.group(1)} months")
+    if re.search(r"\b(annual|annually|yearly) (?:billing|plan|payment)|\bpay(?:ing)? (?:annually|yearly)"
+                 r"|\b(?:paid|billed) (?:annually|yearly)", q) and (d := _DISCOUNT.search(doc_text)):
+        factors.append(_num(1 - float(d.group(1)) / 100))
+        why.append(f"{d.group(1)}% discount for paying annually")
+    if len(factors) < 2:
+        return None
+    return Plan(thought="; ".join(why), action="calculator", tool_input=" * ".join(factors))
+
+
+def heuristic_plan(question: str, tool_calls: list[dict[str, str]], doc_text: str = "") -> Plan:
+    """Offline planner: explicit arithmetic, or a cost question the document's figures
+    can answer, goes to the calculator. Everything else is answered from the document."""
+    if tool_calls:
+        return Plan(thought="calculation done", action="answer")
     m = _ARITH.search(question)
-    if m and not tool_calls:
+    if m:
         expr = m.group(0).replace("x", "*").replace("×", "*").strip()
         return Plan(thought="explicit arithmetic in question", action="calculator",
                     tool_input=expr)
+    word = word_problem_plan(question, doc_text)
+    if word is not None:
+        return word
     return Plan(thought="no arithmetic needed", action="answer")
 
 
 def _best_sentences(question: str, ctx: list[dict[str, str]], n: int = 2) -> str:
-    """Extractive answer for offline mode: the sentences that share the most
-    words with the question, in document order."""
+    """Extractive answer for offline mode. Words that are rare in the passages
+    (e.g. "Pro") count more than common ones (e.g. "plan"), only sentences close to
+    the best score are kept, and a following "It ..." sentence is kept with its
+    subject so the answer reads naturally."""
     q = set(tokenize(question))
-    scored = []
-    for ci, c in enumerate(ctx):
-        for si, sent in enumerate(split_sentences(c["text"])):
-            overlap = len(q & set(tokenize(sent)))
-            if overlap:
-                scored.append((overlap, -ci, -si, sent))
-    top = sorted(scored, reverse=True)[:n]
-    top.sort(key=lambda t: (-t[1], -t[2]))
-    return " ".join(t[3] for t in top)
+    sents = [(ci, si, sent) for ci, c in enumerate(ctx) for si, sent in enumerate(split_sentences(c["text"]))]
+    if not sents or not q:
+        return ""
+    df: dict[str, int] = {}
+    for _, _, sent in sents:
+        for t in set(tokenize(sent)):
+            df[t] = df.get(t, 0) + 1
+    def score(sent: str) -> float:
+        return sum(1 / df[t] for t in q & set(tokenize(sent)))
+    scored = sorted(((score(x[2]), x) for x in sents), key=lambda t: t[0], reverse=True)
+    best = scored[0][0]
+    if best <= 0:
+        return ""
+    keep = [x for sc, x in scored if sc >= 0.75 * best][:n]
+    by_pos = {(ci, si): sent for ci, si, sent in sents}
+    extra = [(ci, si + 1, by_pos[(ci, si + 1)]) for ci, si, _ in keep
+             if by_pos.get((ci, si + 1), "").startswith(("It ", "They ", "This "))]
+    chosen = sorted(set(keep + extra))
+    return " ".join(sent for _, _, sent in chosen)
 
 
 # --------------------------------------------------------------------------- agent
@@ -162,6 +220,7 @@ class DocAgent:
                  checkpointer: Any | None = None) -> None:
         self.llm = llm or build_llm()
         self.retriever = BM25Retriever.from_paths([doc_path], max_chars=500)
+        self._doc_text = " ".join(c.text for c in self.retriever.chunks)
         self.graph = self._build().compile(checkpointer=checkpointer or InMemorySaver())
 
     # ---- nodes
@@ -205,7 +264,7 @@ class DocAgent:
         except LLMError as exc:
             metrics.incr("doc_agent.plan_fallback")
             log_event(log, "plan.fallback", reason=str(exc)[:120])
-            plan = heuristic_plan(state["question"], calls)
+            plan = heuristic_plan(state["question"], calls, self._doc_text)
         log_event(log, "plan", action=plan.action, thought=plan.thought)
         update: dict[str, Any] = {"plan": plan.model_dump()}
         if plan.profile_update.name:
@@ -224,8 +283,10 @@ class DocAgent:
                 # Feed the error back to the planner instead of crashing the turn.
                 out = f"ERROR: {exc}"
                 metrics.incr("tool.calculator.error")
-        return {"tool_calls": [*state.get("tool_calls", []), {"tool": tool.name, "input": arg,
-                                                               "output": out}]}
+        call = {"tool": tool.name, "input": arg, "output": out}
+        if plan.get("thought"):
+            call["why"] = plan["thought"]
+        return {"tool_calls": [*state.get("tool_calls", []), call]}
 
     def _answer(self, state: AgentState) -> dict[str, Any]:
         prompt = (
@@ -255,7 +316,19 @@ class DocAgent:
             return f"Nice to meet you, {just_named}! Ask me anything about the Nimbus Drive guide."
         calls = state.get("tool_calls", [])
         if calls:
-            return f"Calculation: {calls[-1]['output']}"
+            last = calls[-1]
+            if last["output"].startswith("ERROR"):
+                return f"I couldn't calculate that: {last['output'][7:]}"
+            result = last["output"].split("=")[-1].strip()
+            why = last.get("why", "")
+            if why and why != "explicit arithmetic in question":
+                try:
+                    pretty = f"${float(result):,.2f}".replace(".00", "")
+                except ValueError:
+                    pretty = result
+                return (f"From the document: {why}. Calculation: {last['output']}, "
+                        f"so the total is {pretty}.")
+            return f"{last['input']} = {result}"
         ctx = state.get("context", [])
         best = _best_sentences(state["question"], ctx)
         if best:

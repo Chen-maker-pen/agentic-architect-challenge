@@ -66,9 +66,44 @@ SPA_SHELL = """<!doctype html><html><head><title>App</title></head><body>
 <noscript>You need to enable JavaScript to run this app.</noscript>
 <div id="root"></div><script src="/static/js/main.4f3a.js"></script></body></html>"""
 
+WIKI = """<!doctype html><html><head><title>Grid energy storage - Wikipedia</title></head><body>
+<div id="mw-navigation"><a href="/wiki/Main_Page">Main page</a><a href="/wiki/Contents">Contents</a></div>
+<main id="content"><h1>Grid energy storage</h1>
+<div class="mw-parser-output">
+<div class="hatnote">For storage in general, see Energy storage.</div>
+<p>Grid energy storage is a collection of methods used for energy storage on a large scale
+within an electrical power grid.<sup class="reference"><a href="#c1">[1]</a></sup> Electrical
+energy is stored when electricity is plentiful and cheap, and returned to the grid when demand
+is high.<sup class="reference"><a href="#c2">[ 2 ]</a></sup></p>
+<h2>Forms<span class="mw-editsection">[<a href="#">edit</a>]</span></h2>
+<p>Pumped-storage hydroelectricity is the largest form of grid storage in use today, providing
+most of the stored capacity worldwide.<sup class="reference"><a href="#c3">[3]</a></sup>
+Batteries are increasingly used for short-duration storage because their costs have fallen
+sharply.[citation needed]</p>
+<p>Compressed air energy storage stores electricity by compressing air in underground
+caverns.<sup class="reference">[53]</sup><sup class="reference">[54]</sup> Flow batteries may
+provide storage for medium durations.</p>
+<h2>Economics</h2>
+<p>The value of storage comes from shifting energy in time, reducing curtailment of wind and
+solar power, and providing services such as frequency regulation.</p>
+<h2>See also</h2>
+<ul><li><a href="/wiki/Osmotic_power">Osmotic power</a></li>
+<li><a href="/wiki/Photovoltaic_pavement">Photovoltaic pavement</a></li>
+<li><a href="/wiki/Vortex_engine">Vortex engine</a></li></ul>
+<h2>References</h2>
+<div class="reflist"><ol class="references">
+<li id="c1">"Advanced Compressed Air Energy Storage Systems: Fundamentals and Applications".</li>
+<li id="c2">"Thermal energy storage systems for concentrated solar power plants".</li></ol></div>
+<div class="navbox"><table><tr><td><a href="/a">Lithium-air battery</a> <a href="/b">Molten-salt
+battery</a> <a href="/c">Nanowire battery</a></td></tr></table></div>
+</div></main>
+<div id="catlinks" class="catlinks">Categories: Energy storage</div>
+</body></html>"""
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "long_article.html").write_text(long_article(), encoding="utf-8")
     (OUT / "short_article.html").write_text(short_article(), encoding="utf-8")
     (OUT / "spa_shell.html").write_text(SPA_SHELL, encoding="utf-8")
+    (OUT / "wikipedia_like.html").write_text(WIKI, encoding="utf-8")
     print("fixtures written to", OUT)

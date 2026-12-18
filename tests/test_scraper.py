@@ -142,3 +142,13 @@ def test_fetch_rejects_non_html_and_errors(server):
         Fetcher().fetch(f"{server}/pdf")
     with pytest.raises(FetchError):
         Fetcher(retries=0).fetch(f"{server}/missing")
+
+
+def test_extractor_cleans_wikipedia_style_pages():
+    ex = extract_main_text((FIXTURES / "wikipedia_like.html").read_text())
+    for junk in ("[1]", "[ 2 ]", "[53]", "citation needed", "edit", "See also", "Osmotic power",
+                 "Fundamentals and Applications", "Nanowire", "Categories", "Main page",
+                 "For storage in general"):
+        assert junk not in ex.text, junk
+    assert "Pumped-storage hydroelectricity is the largest form" in ex.text
+    assert "costs have fallen sharply." in ex.text  # no space left before the full stop

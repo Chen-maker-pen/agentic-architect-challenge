@@ -34,7 +34,7 @@ extractive summaries, rule-based planner). This is also how the tests and CI run
 shows the system degrading gracefully instead of crashing.
 
 ```bash
-make test            # 89 tests, offline, ~3 s        (or: python -m pytest)
+make test            # 93 tests, offline, ~3 s        (or: python -m pytest)
 make eval            # Part 1 evaluation on labelled emails
 make demo-support    # Part 1: process 14 sample emails
 make demo-scraper    # Part 2: summarise a long local page (no network needed)
@@ -123,7 +123,7 @@ start_turn → remember → retrieve → plan ─(calculator)→ call_tool ─�
 | Graceful degradation | Every LLM step has a deterministic fallback, and the fallbacks used are recorded per result |
 | Load | Concurrent batch processing with per-item isolation; bounded thread pools; chunk caps per page |
 | Observability | Trace id on every log line; `LOG_FORMAT=json` for log shippers; counters + latency per step (`metrics.snapshot()`); JSONL audit log |
-| Testing | 89 offline tests with a scripted `FakeLLM`: escalation rules, refund guard, graph routing, reflection loop, retries, circuit breaker, calculator safety, memory, tool choice, extractor, chunking, guardrail limits, real HTTP retries against a local server |
+| Testing | 93 offline tests with a scripted `FakeLLM`: escalation rules, refund guard, graph routing, reflection loop, retries, circuit breaker, calculator safety, memory, tool choice, extractor, chunking, guardrail limits, real HTTP retries against a local server |
 | CI | GitHub Actions: lint (ruff), tests on Python 3.10 and 3.12, and a **safety gate** that fails the build if any critical email is not escalated |
 
 ## Trade-offs
