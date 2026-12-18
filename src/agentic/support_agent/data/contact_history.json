@@ -1,0 +1,5 @@
+{
+  "_comment": "Previous support contacts per sender (ISO timestamps). Used for the 'more than 3 contacts in 7 days' escalation rule.",
+  "repeat@bakery.example": ["2026-12-12T09:00:00Z", "2026-12-14T10:00:00Z", "2026-12-16T11:00:00Z"],
+  "jo@ngo.example": ["2026-12-05T09:00:00Z", "2026-12-15T09:00:00Z", "2026-12-16T09:00:00Z"]
+}

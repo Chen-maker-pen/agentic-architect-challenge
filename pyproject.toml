@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentic-architect-challenge"
+version = "1.0.0"
+description = "Support-email agent, robust scraper/summariser and document Q&A agent built with LangGraph + Gemini."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "langgraph>=1.0",
+    "google-genai>=1.0",
+    "pydantic>=2.6",
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+    "pypdf>=4.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+js = ["playwright>=1.40"]
+dev = ["pytest>=8", "ruff>=0.5", "reportlab>=4"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"agentic.support_agent" = ["data/*.json", "data/kb/*"]
+"agentic.doc_agent" = ["data/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["agentic", "fakes", "conftest"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/agentic/scraper/naive_scraper.py" = ["E501"]
