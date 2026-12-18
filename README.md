@@ -1,6 +1,7 @@
 # Agentic Architect Challenge
 
-Three parts, one codebase, built with **LangGraph** and **Google Gemini**:
+Submission by **Chit Naing** for the Developer Intern assessment. Three parts, one codebase,
+built with **LangGraph** and **Google Gemini**:
 
 | Part | What it is | Code | Docs |
 |---|---|---|---|
@@ -10,11 +11,31 @@ Three parts, one codebase, built with **LangGraph** and **Google Gemini**:
 
 Architecture summary (1 page): [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf)
 
+## Requirements coverage
+
+| Assessment requirement | Where it is met |
+|---|---|
+| **P1** Classify emails into multiple categories | `support_agent/classifier.py`: multi-label, schema-validated, with confidence; keyword fallback |
+| **P1** Draft responses from a knowledge base (PDFs/FAQs) | `common/retrieval.py` (Markdown + PDF, BM25) and `support_agent/drafting.py` (cited, grounded) |
+| **P1** Route data loss / outage / breach / >3 contacts in 7 days to a human, **before drafting** | `support_agent/escalation.py` runs as the first graph node; escalated emails are never drafted |
+| **P1** No hallucinated refund policy | `support_agent/refund_guard.py`: citation, number and promise checks + LLM judge, reflection loop, verbatim fallback |
+| **P2** Hypothetical original script, written by me | `scraper/naive_scraper.py` (the assessment gave no script, so I wrote the typical one, with every problem marked) |
+| **P2** Identify the bottleneck and fix the scraping logic | [docs/PART2_BOTTLENECK.md](docs/PART2_BOTTLENECK.md), `scraper/fetcher.py`, `extractor.py`, `summarizer.py` |
+| **P2** Guardrail for a concise summary | `scraper/guardrail.py`: limits checked, model rewrite with feedback, then hard-enforced |
+| **P3** Agent over a single sample document | `doc_agent/data/sample_document.md` + `doc_agent/agent.py` |
+| **P3** Open-source framework | LangGraph `StateGraph` with Google Gemini API calls |
+| **P3** Conversation memory | LangGraph checkpointer per conversation + user profile (remembers the name) |
+| **P3** Tool called only when necessary | `plan` node decides; safe calculator in `doc_agent/tools.py` |
+| Run instructions (dependencies, API key) | [Quick start](#quick-start) and [Troubleshooting](#troubleshooting) below |
+| 1-page PDF: architecture, trade-offs, failure points | [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf) |
+| Reliability, code quality, agentic logic, AgentOps | [Reliability and operations](#reliability-and-operations-agentops), 97 tests, CI, evaluation gate |
+
 ---
 
 ## Quick start
 
-Requirements: Python 3.10+.
+Requirements: Python 3.10+ (macOS ships 3.9: run `brew install python@3.12` and use
+`python3.12 -m venv .venv` below).
 
 ```bash
 git clone https://github.com/Chen-maker-pen/agentic-architect-challenge.git
@@ -138,6 +159,17 @@ start_turn → remember → retrieve → plan ─(calculator)→ call_tool ─�
 * **Rules + LLM** for escalation: rules for guaranteed behaviour, the LLM for paraphrases.
 * **Character-based token estimate** (~4 chars/token) instead of a tokenizer dependency: good enough for budgeting.
 * **In-memory checkpointer**: memory lasts for the process. `SqliteSaver` or `PostgresSaver` is a one-line swap.
+
+## Troubleshooting
+
+| What you see | Fix |
+|---|---|
+| `requires a different Python: 3.9` | Install Python 3.10+ and recreate the venv (`python3.12 -m venv .venv`) |
+| `LLM: offline` although you have a key | The key is not saved in `.env`: `grep GEMINI_API_KEY .env` must show the key after `=` |
+| `status=429` warnings, `fallback:` on some emails | Free-tier rate limit: lower `LLM_RPM` in `.env` (e.g. 5) and run again |
+| A warning mentioning `PerDay` | The daily free quota is used up: try tomorrow or another `GEMINI_MODEL` |
+| `404` / model not found | Set `GEMINI_MODEL` to a model listed in Google AI Studio |
+| See every LLM call and error | Add `--verbose` to any command |
 
 ## Project layout
 

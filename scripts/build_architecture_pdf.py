@@ -125,7 +125,8 @@ def main() -> None:
 
     col = (W - 12) / 2
     p2 = [Paragraph("Part 2: scraper fix + guardrail", H2), Paragraph(
-        "<b>Bottleneck:</b> the original sent the whole, noisy page in one prompt, so long pages "
+        "<b>Bottleneck</b> (shown in naive_scraper.py, a hypothetical original I wrote): it sent "
+        "the whole, noisy page in one prompt, so long pages "
         "overflow the context window, cost and latency grow with size, and the middle is lost. "
         "<b>Fix:</b> robust fetch (timeouts, retries, size cap); main-content extraction; "
         "headless rendering only for JavaScript shells; token-budgeted <b>map-reduce</b> "
@@ -159,7 +160,7 @@ def main() -> None:
     ]
     fail = [
         ["Failure point", "Handling"],
-        ["LLM timeout / 429 / 5xx", "Retry with backoff, circuit breaker, deterministic fallback"],
+        ["LLM timeout / 5xx / rate limit", "Pacing, retries (429 waits retryDelay), circuit breaker, fallback"],
         ["Malformed or off-schema output", "pydantic validation, one retry, then fallback"],
         ["Critical email missed", "Rules first; CI fails if escalation recall < 100%"],
         ["Invented refund terms", "Number/promise checks, judge, reflection, verbatim fallback"],
